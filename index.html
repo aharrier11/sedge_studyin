@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Carex Trainer</title>
+<style>
+  :root{
+    --bg:#0f1511; --panel:#17201a; --panel2:#1e2a22; --line:#2c3a30;
+    --fg:#e8f0ea; --muted:#9bb0a3; --accent:#3fa06a; --accent2:#2a6c47;
+    --good:#2fae63; --bad:#d0533f; --chip:#213029;
+    --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#f3f6f3; --panel:#fff; --panel2:#eef3ef; --line:#d8e2db;
+      --fg:#17251c; --muted:#5d6f63; --chip:#e6efe8; }
+  }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg); color:var(--fg);
+    font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    display:flex; flex-direction:column; min-height:100%;
+    padding-top:var(--safe-t); padding-bottom:var(--safe-b);
+  }
+  header{
+    display:flex; align-items:center; gap:8px;
+    padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel);
+    position:sticky; top:0; z-index:5;
+  }
+  header h1{font-size:16px; margin:0; font-weight:650; letter-spacing:.2px; flex:1}
+  header h1 small{color:var(--muted); font-weight:400}
+  .iconbtn{
+    background:var(--chip); border:1px solid var(--line); color:var(--fg);
+    border-radius:9px; padding:7px 11px; font-size:14px; cursor:pointer;
+  }
+  .iconbtn:active{transform:scale(.96)}
+  main{flex:1; display:flex; flex-direction:column; max-width:620px; width:100%; margin:0 auto; padding:12px 14px; gap:12px}
+
+  .imgwrap{
+    position:relative; width:100%; aspect-ratio:4/3; background:var(--panel2);
+    border:1px solid var(--line); border-radius:14px; overflow:hidden;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .imgwrap img{width:100%; height:100%; object-fit:contain; background:#000}
+  .srcbadge{
+    position:absolute; left:8px; top:8px; background:rgba(0,0,0,.6); color:#fff;
+    font-size:11px; padding:3px 8px; border-radius:20px; letter-spacing:.3px;
+  }
+  .zoomhint{position:absolute; right:8px; bottom:8px; background:rgba(0,0,0,.55); color:#fff;
+    font-size:11px; padding:3px 8px; border-radius:20px}
+  .spinner{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--accent);
+    border-radius:50%; animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .loadmsg{color:var(--muted); font-size:13px; text-align:center; padding:0 20px}
+
+  .q{font-size:15px; color:var(--muted); text-align:center; min-height:20px}
+  .q b{color:var(--fg)}
+
+  .opts{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  .opt{
+    background:var(--panel); border:1.5px solid var(--line); color:var(--fg);
+    border-radius:12px; padding:15px 12px; font-size:16px; cursor:pointer;
+    text-align:center; min-height:58px; display:flex; align-items:center; justify-content:center;
+    word-break:break-word; transition:border-color .15s,background .15s;
+  }
+  .opt i{font-style:italic}
+  .opt:active{transform:scale(.98)}
+  .opt.correct{border-color:var(--good); background:color-mix(in srgb,var(--good) 18%, var(--panel))}
+  .opt.wrong{border-color:var(--bad); background:color-mix(in srgb,var(--bad) 16%, var(--panel))}
+  .opt.dim{opacity:.5}
+
+  .reveal{display:none; flex-direction:column; gap:10px}
+  .reveal.show{display:flex}
+  .answerline{text-align:center; font-size:17px}
+  .answerline .sp{font-style:italic; font-weight:650}
+  .answerline .sec{color:var(--accent); font-weight:600}
+  .verdict{font-weight:700}
+  .verdict.good{color:var(--good)} .verdict.bad{color:var(--bad)}
+  .morestrip{display:flex; gap:6px; overflow-x:auto; scroll-snap-type:x mandatory}
+  .morestrip img{height:72px; width:72px; object-fit:cover; border-radius:8px; border:1px solid var(--line); scroll-snap-align:start; flex:0 0 auto}
+  .next{
+    background:var(--accent); color:#fff; border:none; border-radius:12px;
+    padding:15px; font-size:17px; font-weight:650; cursor:pointer; width:100%;
+  }
+  .next:active{transform:scale(.99)}
+  a.extlink{color:var(--accent); font-size:13px; text-align:center; text-decoration:none}
+
+  /* overlays */
+  .overlay{
+    position:fixed; inset:0; background:rgba(0,0,0,.55); display:none;
+    align-items:flex-end; justify-content:center; z-index:20;
+  }
+  .overlay.show{display:flex}
+  .sheet{
+    background:var(--panel); width:100%; max-width:620px; border-radius:16px 16px 0 0;
+    border:1px solid var(--line); padding:18px 18px calc(18px + var(--safe-b));
+    max-height:85vh; overflow:auto;
+  }
+  .sheet h2{font-size:16px; margin:0 0 14px}
+  .row{margin:0 0 16px}
+  .row label{display:block; font-size:13px; color:var(--muted); margin-bottom:7px}
+  .seg{display:flex; gap:6px; flex-wrap:wrap}
+  .seg button{
+    flex:1; min-width:84px; background:var(--chip); border:1.5px solid var(--line); color:var(--fg);
+    border-radius:10px; padding:10px; font-size:14px; cursor:pointer;
+  }
+  .seg button.on{border-color:var(--accent); background:color-mix(in srgb,var(--accent) 20%, var(--chip)); font-weight:600}
+  select{width:100%; padding:11px; border-radius:10px; background:var(--chip); color:var(--fg);
+    border:1.5px solid var(--line); font-size:15px}
+  .danger{background:none;border:1px solid var(--bad);color:var(--bad);border-radius:10px;padding:10px 14px;cursor:pointer;font-size:14px}
+  .closebtn{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px;font-size:16px;width:100%;font-weight:600;cursor:pointer;margin-top:4px}
+
+  /* stats */
+  .statgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:16px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
+  .stat .n{font-size:22px;font-weight:700}
+  .stat .l{font-size:11px;color:var(--muted)}
+  .bars{display:flex;flex-direction:column;gap:6px}
+  .barrow{display:flex;align-items:center;gap:8px;font-size:13px}
+  .barrow .nm{flex:0 0 42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar{flex:1;height:9px;background:var(--line);border-radius:5px;overflow:hidden}
+  .bar>span{display:block;height:100%;background:var(--accent)}
+  .barrow .pc{flex:0 0 46px;text-align:right;color:var(--muted);font-size:12px}
+
+  /* zoom */
+  #zoom{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center;z-index:30}
+  #zoom.show{display:flex}
+  #zoom img{max-width:100%;max-height:100%;object-fit:contain}
+</style>
+</head>
+<body>
+<header>
+  <h1>Carex Trainer <small id="modelabel"></small></h1>
+  <button class="iconbtn" id="statsBtn">Stats</button>
+  <button class="iconbtn" id="setBtn">⚙</button>
+</header>
+
+<main>
+  <div class="imgwrap" id="imgwrap">
+    <div class="spinner" id="spin"></div>
+    <img id="photo" alt="" style="display:none">
+    <div class="srcbadge" id="srcbadge" style="display:none"></div>
+    <div class="zoomhint" id="zoomhint" style="display:none">tap to enlarge</div>
+  </div>
+  <div class="loadmsg" id="loadmsg"></div>
+
+  <div class="q" id="question"></div>
+  <div class="opts" id="opts"></div>
+
+  <div class="reveal" id="reveal">
+    <div class="answerline" id="answerline"></div>
+    <div class="morestrip" id="morestrip"></div>
+    <a class="extlink" id="extlink" href="#" target="_blank" rel="noopener">see more on iNaturalist ↗</a>
+    <button class="next" id="nextBtn">Next →</button>
+  </div>
+</main>
+
+<!-- Settings -->
+<div class="overlay" id="setOverlay">
+  <div class="sheet">
+    <h2>Settings</h2>
+    <div class="row">
+      <label>What am I guessing?</label>
+      <div class="seg" id="modeSeg">
+        <button data-mode="section">Section</button>
+        <button data-mode="species">Species</button>
+      </div>
+    </div>
+    <div class="row">
+      <label>Photo source</label>
+      <div class="seg" id="srcSeg">
+        <button data-src="inat">Field (iNat)</button>
+        <button data-src="herbarium">Herbarium</button>
+        <button data-src="both">Both</button>
+      </div>
+    </div>
+    <div class="row">
+      <label>Focus (limit to one section)</label>
+      <select id="focusSel"></select>
+    </div>
+    <div class="row">
+      <button class="danger" id="resetBtn">Reset progress</button>
+    </div>
+    <button class="closebtn" id="setClose">Done</button>
+  </div>
+</div>
+
+<!-- Stats -->
+<div class="overlay" id="statOverlay">
+  <div class="sheet">
+    <h2>Your progress</h2>
+    <div class="statgrid">
+      <div class="stat"><div class="n" id="stTrials">0</div><div class="l">trials</div></div>
+      <div class="stat"><div class="n" id="stAcc">—</div><div class="l">accuracy</div></div>
+      <div class="stat"><div class="n" id="stSeen">0</div><div class="l">species seen</div></div>
+    </div>
+    <div id="weakWrap">
+      <label style="font-size:13px;color:var(--muted)">Weakest (lowest accuracy, ≥3 tries)</label>
+      <div class="bars" id="weakBars" style="margin-top:8px"></div>
+    </div>
+    <button class="closebtn" id="statClose" style="margin-top:16px">Done</button>
+  </div>
+</div>
+
+<div id="zoom"><img id="zoomimg" alt=""></div>
+
+<script>
+"use strict";
+const DATA = {"species": [{"name": "Carex rossii", "epithet": "rossii", "section": "Acrocystis"}, {"name": "Carex deflexa", "epithet": "deflexa", "section": "Acrocystis"}, {"name": "Carex tonsa", "epithet": "tonsa", "section": "Acrocystis"}, {"name": "Carex umbellata", "epithet": "umbellata", "section": "Acrocystis"}, {"name": "Carex communis", "epithet": "communis", "section": "Acrocystis"}, {"name": "Carex heliophila", "epithet": "heliophila", "section": "Acrocystis"}, {"name": "Carex lucorum", "epithet": "lucorum", "section": "Acrocystis"}, {"name": "Carex pensylvanica", "epithet": "pensylvanica", "section": "Acrocystis"}, {"name": "Carex novae-angliae", "epithet": "novae-angliae", "section": "Acrocystis"}, {"name": "Carex albicans", "epithet": "albicans", "section": "Acrocystis"}, {"name": "Carex peckii", "epithet": "peckii", "section": "Acrocystis"}, {"name": "Carex eburnea", "epithet": "eburnea", "section": "Albae"}, {"name": "Carex siccata", "epithet": "siccata", "section": "Ammoglochin"}, {"name": "Carex scabrata", "epithet": "scabrata", "section": "Anomalae"}, {"name": "Carex aurea", "epithet": "aurea", "section": "Bicolores"}, {"name": "Carex garberi", "epithet": "garberi", "section": "Bicolores"}, {"name": "Carex trichocarpa", "epithet": "trichocarpa", "section": "Carex"}, {"name": "Carex atherodes", "epithet": "atherodes", "section": "Carex"}, {"name": "Carex hirta", "epithet": "hirta", "section": "Carex"}, {"name": "Carex platyphylla", "epithet": "platyphylla", "section": "Careyanae"}, {"name": "Carex plantaginea", "epithet": "plantaginea", "section": "Careyanae"}, {"name": "Carex careyana", "epithet": "careyana", "section": "Careyanae"}, {"name": "Carex laxiculmis", "epithet": "laxiculmis", "section": "Careyanae"}, {"name": "Carex digitalis", "epithet": "digitalis", "section": "Careyanae"}, {"name": "Carex viridula", "epithet": "viridula", "section": "Ceratocystis"}, {"name": "Carex flava", "epithet": "flava", "section": "Ceratocystis"}, {"name": "Carex cryptolepis", "epithet": "cryptolepis", "section": "Ceratocystis"}, {"name": "Carex viridistellata", "epithet": "viridistellata", "section": "Ceratocystis"}, {"name": "Carex capillaris", "epithet": "capillaris", "section": "Chlorostachyae"}, {"name": "Carex chordorrhiza", "epithet": "chordorrhiza", "section": "Chordorrhizae"}, {"name": "Carex sychnocephala", "epithet": "sychnocephala", "section": "Cyperoideae"}, {"name": "Carex praticola", "epithet": "praticola", "section": "Cyperoideae"}, {"name": "Carex adusta", "epithet": "adusta", "section": "Cyperoideae"}, {"name": "Carex argyrantha", "epithet": "argyrantha", "section": "Cyperoideae"}, {"name": "Carex foenea", "epithet": "foenea", "section": "Cyperoideae"}, {"name": "Carex crawfordii", "epithet": "crawfordii", "section": "Cyperoideae"}, {"name": "Carex scoparia", "epithet": "scoparia", "section": "Cyperoideae"}, {"name": "Carex alata", "epithet": "alata", "section": "Cyperoideae"}, {"name": "Carex suberecta", "epithet": "suberecta", "section": "Cyperoideae"}, {"name": "Carex straminea", "epithet": "straminea", "section": "Cyperoideae"}, {"name": "Carex muskingumensis", "epithet": "muskingumensis", "section": "Cyperoideae"}, {"name": "Carex albolutescens", "epithet": "albolutescens", "section": "Cyperoideae"}, {"name": "Carex cumulata", "epithet": "cumulata", "section": "Cyperoideae"}, {"name": "Carex longii", "epithet": "longii", "section": "Cyperoideae"}, {"name": "Carex normalis", "epithet": "normalis", "section": "Cyperoideae"}, {"name": "Carex bicknellii", "epithet": "bicknellii", "section": "Cyperoideae"}, {"name": "Carex tincta", "epithet": "tincta", "section": "Cyperoideae"}, {"name": "Carex merritt-fernaldii", "epithet": "merritt-fernaldii", "section": "Cyperoideae"}, {"name": "Carex festucacea", "epithet": "festucacea", "section": "Cyperoideae"}, {"name": "Carex molesta", "epithet": "molesta", "section": "Cyperoideae"}, {"name": "Carex brevior", "epithet": "brevior", "section": "Cyperoideae"}, {"name": "Carex cristatella", "epithet": "cristatella", "section": "Cyperoideae"}, {"name": "Carex tribuloides", "epithet": "tribuloides", "section": "Cyperoideae"}, {"name": "Carex projecta", "epithet": "projecta", "section": "Cyperoideae"}, {"name": "Carex echinodes", "epithet": "echinodes", "section": "Cyperoideae"}, {"name": "Carex bebbii", "epithet": "bebbii", "section": "Cyperoideae"}, {"name": "Carex tenera", "epithet": "tenera", "section": "Cyperoideae"}, {"name": "Carex bromoides", "epithet": "bromoides", "section": "Deweyanae"}, {"name": "Carex deweyana", "epithet": "deweyana", "section": "Deweyanae"}, {"name": "Carex pedunculata", "epithet": "pedunculata", "section": "Digitatae"}, {"name": "Carex concinna", "epithet": "concinna", "section": "Digitatae"}, {"name": "Carex richardsonii", "epithet": "richardsonii", "section": "Digitatae"}, {"name": "Carex disperma", "epithet": "disperma", "section": "Dispermae"}, {"name": "Carex duriuscula", "epithet": "duriuscula", "section": "Divisae"}, {"name": "Carex praegracilis", "epithet": "praegracilis", "section": "Divisae"}, {"name": "Carex billingsii", "epithet": "billingsii", "section": "Glareosae"}, {"name": "Carex trisperma", "epithet": "trisperma", "section": "Glareosae"}, {"name": "Carex arcta", "epithet": "arcta", "section": "Glareosae"}, {"name": "Carex tenuiflora", "epithet": "tenuiflora", "section": "Glareosae"}, {"name": "Carex heleonastes", "epithet": "heleonastes", "section": "Glareosae"}, {"name": "Carex brunnescens", "epithet": "brunnescens", "section": "Glareosae"}, {"name": "Carex canescens", "epithet": "canescens", "section": "Glareosae"}, {"name": "Carex crawei", "epithet": "crawei", "section": "Granulares"}, {"name": "Carex granularis", "epithet": "granularis", "section": "Granulares"}, {"name": "Carex hitchcockiana", "epithet": "hitchcockiana", "section": "Griseae"}, {"name": "Carex oligocarpa", "epithet": "oligocarpa", "section": "Griseae"}, {"name": "Carex conoidea", "epithet": "conoidea", "section": "Griseae"}, {"name": "Carex grisea", "epithet": "grisea", "section": "Griseae"}, {"name": "Carex amphibola", "epithet": "amphibola", "section": "Griseae"}, {"name": "Carex decomposita", "epithet": "decomposita", "section": "Heleoglochin"}, {"name": "Carex diandra", "epithet": "diandra", "section": "Heleoglochin"}, {"name": "Carex prairea", "epithet": "prairea", "section": "Heleoglochin"}, {"name": "Carex hirtifolia", "epithet": "hirtifolia", "section": "Hirtifoliae"}, {"name": "Carex sartwellii", "epithet": "sartwellii", "section": "Holarrhenae"}, {"name": "Carex prasina", "epithet": "prasina", "section": "Hymenochlaenae"}, {"name": "Carex gracillima", "epithet": "gracillima", "section": "Hymenochlaenae"}, {"name": "Carex davisii", "epithet": "davisii", "section": "Hymenochlaenae"}, {"name": "Carex formosa", "epithet": "formosa", "section": "Hymenochlaenae"}, {"name": "Carex assiniboinensis", "epithet": "assiniboinensis", "section": "Hymenochlaenae"}, {"name": "Carex castanea", "epithet": "castanea", "section": "Hymenochlaenae"}, {"name": "Carex arctata", "epithet": "arctata", "section": "Hymenochlaenae"}, {"name": "Carex debilis", "epithet": "debilis", "section": "Hymenochlaenae"}, {"name": "Carex sprengelii", "epithet": "sprengelii", "section": "Hymenochlaenae"}, {"name": "Carex sylvatica", "epithet": "sylvatica", "section": "Hymenochlaenae"}, {"name": "Carex leptonervia", "epithet": "leptonervia", "section": "Laxiflorae"}, {"name": "Carex laxiflora", "epithet": "laxiflora", "section": "Laxiflorae"}, {"name": "Carex ormostachya", "epithet": "ormostachya", "section": "Laxiflorae"}, {"name": "Carex albursina", "epithet": "albursina", "section": "Laxiflorae"}, {"name": "Carex blanda", "epithet": "blanda", "section": "Laxiflorae"}, {"name": "Carex gracilescens", "epithet": "gracilescens", "section": "Laxiflorae"}, {"name": "Carex leptalea", "epithet": "leptalea", "section": "Leptocephalae"}, {"name": "Carex pauciflora", "epithet": "pauciflora", "section": "Leucoglochin"}, {"name": "Carex limosa", "epithet": "limosa", "section": "Limosae"}, {"name": "Carex magellanica", "epithet": "magellanica", "section": "Limosae"}, {"name": "Carex grayi", "epithet": "grayi", "section": "Lupulinae"}, {"name": "Carex intumescens", "epithet": "intumescens", "section": "Lupulinae"}, {"name": "Carex lupuliformis", "epithet": "lupuliformis", "section": "Lupulinae"}, {"name": "Carex lupulina", "epithet": "lupulina", "section": "Lupulinae"}, {"name": "Carex annectens", "epithet": "annectens", "section": "Multiflorae"}, {"name": "Carex vulpinoidea", "epithet": "vulpinoidea", "section": "Multiflorae"}, {"name": "Carex houghtoniana", "epithet": "houghtoniana", "section": "Paludosae"}, {"name": "Carex lasiocarpa", "epithet": "lasiocarpa", "section": "Paludosae"}, {"name": "Carex pellita", "epithet": "pellita", "section": "Paludosae"}, {"name": "Carex acutiformis", "epithet": "acutiformis", "section": "Paludosae"}, {"name": "Carex lacustris", "epithet": "lacustris", "section": "Paludosae"}, {"name": "Carex hyalinolepis", "epithet": "hyalinolepis", "section": "Paludosae"}, {"name": "Carex vaginata", "epithet": "vaginata", "section": "Paniceae"}, {"name": "Carex livida", "epithet": "livida", "section": "Paniceae"}, {"name": "Carex woodii", "epithet": "woodii", "section": "Paniceae"}, {"name": "Carex meadii", "epithet": "meadii", "section": "Paniceae"}, {"name": "Carex tetanica", "epithet": "tetanica", "section": "Paniceae"}, {"name": "Carex crinita", "epithet": "crinita", "section": "Phacocystis"}, {"name": "Carex gynandra", "epithet": "gynandra", "section": "Phacocystis"}, {"name": "Carex haydenii", "epithet": "haydenii", "section": "Phacocystis"}, {"name": "Carex stricta", "epithet": "stricta", "section": "Phacocystis"}, {"name": "Carex emoryi", "epithet": "emoryi", "section": "Phacocystis"}, {"name": "Carex aquatilis", "epithet": "aquatilis", "section": "Phacocystis"}, {"name": "Carex lenticularis", "epithet": "lenticularis", "section": "Phacocystis"}, {"name": "Carex nigra", "epithet": "nigra", "section": "Phacocystis"}, {"name": "Carex aggregata", "epithet": "aggregata", "section": "Phaestoglochin"}, {"name": "Carex gravida", "epithet": "gravida", "section": "Phaestoglochin"}, {"name": "Carex cephaloidea", "epithet": "cephaloidea", "section": "Phaestoglochin"}, {"name": "Carex sparganioides", "epithet": "sparganioides", "section": "Phaestoglochin"}, {"name": "Carex muricata", "epithet": "muricata", "section": "Phaestoglochin"}, {"name": "Carex spicata", "epithet": "spicata", "section": "Phaestoglochin"}, {"name": "Carex retroflexa", "epithet": "retroflexa", "section": "Phaestoglochin"}, {"name": "Carex texensis", "epithet": "texensis", "section": "Phaestoglochin"}, {"name": "Carex radiata", "epithet": "radiata", "section": "Phaestoglochin"}, {"name": "Carex rosea", "epithet": "rosea", "section": "Phaestoglochin"}, {"name": "Carex mesochorea", "epithet": "mesochorea", "section": "Phaestoglochin"}, {"name": "Carex muehlenbergii", "epithet": "muehlenbergii", "section": "Phaestoglochin"}, {"name": "Carex cephalophora", "epithet": "cephalophora", "section": "Phaestoglochin"}, {"name": "Carex leavenworthii", "epithet": "leavenworthii", "section": "Phaestoglochin"}, {"name": "Carex backii", "epithet": "backii", "section": "Phyllostachyae"}, {"name": "Carex jamesii", "epithet": "jamesii", "section": "Phyllostachyae"}, {"name": "Carex gynocrates", "epithet": "gynocrates", "section": "Physoglochin"}, {"name": "Carex swanii", "epithet": "swanii", "section": "Porocystis"}, {"name": "Carex virescens", "epithet": "virescens", "section": "Porocystis"}, {"name": "Carex pallescens", "epithet": "pallescens", "section": "Porocystis"}, {"name": "Carex bushii", "epithet": "bushii", "section": "Porocystis"}, {"name": "Carex hirsutella", "epithet": "hirsutella", "section": "Porocystis"}, {"name": "Carex buxbaumii", "epithet": "buxbaumii", "section": "Racemosae"}, {"name": "Carex atratiformis", "epithet": "atratiformis", "section": "Racemosae"}, {"name": "Carex media", "epithet": "media", "section": "Racemosae"}, {"name": "Carex folliculata", "epithet": "folliculata", "section": "Rostrales"}, {"name": "Carex michauxiana", "epithet": "michauxiana", "section": "Rostrales"}, {"name": "Carex scirpoidea", "epithet": "scirpoidea", "section": "Scirpinae"}, {"name": "Carex frankii", "epithet": "frankii", "section": "Squarrosae"}, {"name": "Carex squarrosa", "epithet": "squarrosa", "section": "Squarrosae"}, {"name": "Carex typhina", "epithet": "typhina", "section": "Squarrosae"}, {"name": "Carex exilis", "epithet": "exilis", "section": "Stellulatae"}, {"name": "Carex seorsa", "epithet": "seorsa", "section": "Stellulatae"}, {"name": "Carex wiegandii", "epithet": "wiegandii", "section": "Stellulatae"}, {"name": "Carex sterilis", "epithet": "sterilis", "section": "Stellulatae"}, {"name": "Carex atlantica", "epithet": "atlantica", "section": "Stellulatae"}, {"name": "Carex echinata", "epithet": "echinata", "section": "Stellulatae"}, {"name": "Carex interior", "epithet": "interior", "section": "Stellulatae"}, {"name": "Carex flacca", "epithet": "flacca", "section": "Thuringiaca"}, {"name": "Carex comosa", "epithet": "comosa", "section": "Vesicariae"}, {"name": "Carex pseudocyperus", "epithet": "pseudocyperus", "section": "Vesicariae"}, {"name": "Carex schweinitzii", "epithet": "schweinitzii", "section": "Vesicariae"}, {"name": "Carex hystericina", "epithet": "hystericina", "section": "Vesicariae"}, {"name": "Carex lurida", "epithet": "lurida", "section": "Vesicariae"}, {"name": "Carex oligosperma", "epithet": "oligosperma", "section": "Vesicariae"}, {"name": "Carex tuckermanii", "epithet": "tuckermanii", "section": "Vesicariae"}, {"name": "Carex retrorsa", "epithet": "retrorsa", "section": "Vesicariae"}, {"name": "Carex rostrata", "epithet": "rostrata", "section": "Vesicariae"}, {"name": "Carex utriculata", "epithet": "utriculata", "section": "Vesicariae"}, {"name": "Carex vesicaria", "epithet": "vesicaria", "section": "Vesicariae"}, {"name": "Carex crus-corvi", "epithet": "crus-corvi", "section": "Vulpinae"}, {"name": "Carex laevivaginata", "epithet": "laevivaginata", "section": "Vulpinae"}, {"name": "Carex stipata", "epithet": "stipata", "section": "Vulpinae"}, {"name": "Carex alopecoidea", "epithet": "alopecoidea", "section": "Vulpinae"}, {"name": "Carex conjuncta", "epithet": "conjuncta", "section": "Vulpinae"}], "sections": ["Acrocystis", "Albae", "Ammoglochin", "Anomalae", "Bicolores", "Carex", "Careyanae", "Ceratocystis", "Chlorostachyae", "Chordorrhizae", "Cyperoideae", "Deweyanae", "Digitatae", "Dispermae", "Divisae", "Glareosae", "Granulares", "Griseae", "Heleoglochin", "Hirtifoliae", "Holarrhenae", "Hymenochlaenae", "Laxiflorae", "Leptocephalae", "Leucoglochin", "Limosae", "Lupulinae", "Multiflorae", "Paludosae", "Paniceae", "Phacocystis", "Phaestoglochin", "Phyllostachyae", "Physoglochin", "Porocystis", "Racemosae", "Rostrales", "Scirpinae", "Squarrosae", "Stellulatae", "Thuringiaca", "Vesicariae", "Vulpinae"]};
+
+// ---------- persistence ----------
+const LS = "carex_trainer_v1";
+function loadState(){
+  let s={};
+  try{ s = JSON.parse(localStorage.getItem(LS)||"{}"); }catch(e){}
+  s.perSpecies ||= {};   // name -> {seen,correct}
+  s.perSection ||= {};   // section -> {seen,correct}
+  s.weights    ||= {};   // name -> weight
+  s.settings   ||= {mode:"section", src:"inat", focus:"__all__"};
+  return s;
+}
+function saveState(){ try{ localStorage.setItem(LS, JSON.stringify(state)); }catch(e){} }
+let state = loadState();
+
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const rand = n => Math.floor(Math.random()*n);
+const shuffle = a => { a=a.slice(); for(let i=a.length-1;i>0;i--){const j=rand(i+1);[a[i],a[j]]=[a[j],a[i]];} return a; };
+const sample = (arr,k) => shuffle(arr).slice(0,k);
+const byName = {}; DATA.species.forEach(s=>byName[s.name]=s);
+const speciesBySection = {};
+DATA.species.forEach(s=>{(speciesBySection[s.section] ||= []).push(s);});
+
+// in-memory photo pools (fresh each session): key `${name}|${src}` -> [{disp,zoom,src,link}]
+const pools = {};
+const taxonCache = {}; // name -> iNat taxon id
+
+// ---------- API ----------
+async function getJSON(url){
+  const r = await fetch(url, {headers:{"Accept":"application/json"}});
+  if(!r.ok) throw new Error("HTTP "+r.status);
+  return r.json();
+}
+async function resolveTaxon(name){
+  if(taxonCache[name]!==undefined) return taxonCache[name];
+  try{
+    const d = await getJSON("https://api.inaturalist.org/v1/taxa?rank=species&per_page=5&q="+encodeURIComponent(name));
+    const hit = (d.results||[]).find(t=>t.name===name) || (d.results||[])[0];
+    taxonCache[name] = hit ? hit.id : null;
+  }catch(e){ taxonCache[name]=null; }
+  return taxonCache[name];
+}
+async function fetchINat(name){
+  const id = await resolveTaxon(name);
+  if(!id) return [];
+  const base = "https://api.inaturalist.org/v1/observations?photos=true&per_page=60&order_by=votes&order=desc&taxon_id="+id;
+  let res=[];
+  try{ res = (await getJSON(base+"&quality_grade=research")).results||[]; }catch(e){}
+  if(res.length < 6){ // widen if too few research-grade
+    try{ const r2=(await getJSON(base)).results||[]; res=res.concat(r2); }catch(e){}
+  }
+  const out=[], seen=new Set();
+  for(const o of res){
+    for(const p of (o.photos||[])){
+      if(!p.url) continue;
+      const disp=p.url.replace("square","medium"), zoom=p.url.replace("square","large");
+      if(seen.has(disp)) continue; seen.add(disp);
+      out.push({disp, zoom, src:"iNaturalist", link:"https://www.inaturalist.org/observations/"+o.id});
+    }
+  }
+  return out;
+}
+async function fetchGBIF(name){
+  const url="https://api.gbif.org/v1/occurrence/search?mediaType=StillImage&basisOfRecord=PRESERVED_SPECIMEN&limit=80&scientificName="+encodeURIComponent(name);
+  let res=[];
+  try{ res=(await getJSON(url)).results||[]; }catch(e){ return []; }
+  const out=[], seen=new Set();
+  for(const o of res){
+    for(const m of (o.media||[])){
+      if(m.type!=="StillImage" || !m.identifier) continue;
+      if(m.format && !/^image\//i.test(m.format)) continue;
+      if(seen.has(m.identifier)) continue; seen.add(m.identifier);
+      out.push({disp:m.identifier, zoom:m.identifier, src:"Herbarium",
+        link:o.key?("https://www.gbif.org/occurrence/"+o.key):"#"});
+    }
+  }
+  return out;
+}
+async function ensurePool(name, src){
+  const key=name+"|"+src;
+  if(pools[key]) return pools[key];
+  let arr=[];
+  if(src==="inat")       arr = await fetchINat(name);
+  else if(src==="herbarium") arr = await fetchGBIF(name);
+  else { const [a,b]=await Promise.all([fetchINat(name),fetchGBIF(name)]); arr=shuffle(a.concat(b)); }
+  pools[key]=arr;
+  return arr;
+}
+
+// ---------- image loading with fallback ----------
+function loadImage(url){
+  return new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=url; });
+}
+async function firstWorkingPhoto(pool){
+  const order=shuffle(pool);
+  for(let i=0;i<Math.min(order.length,6);i++){
+    try{ await loadImage(order[i].disp); return order[i]; }catch(e){}
+  }
+  return null;
+}
+
+// ---------- quiz logic ----------
+let current=null, lastName=null, answered=false;
+
+function activeSpeciesList(){
+  const f=state.settings.focus;
+  return (f && f!=="__all__" && speciesBySection[f]) ? speciesBySection[f] : DATA.species;
+}
+function pickTarget(){
+  const list=activeSpeciesList().filter(s=>s.name!==lastName);
+  const pool=list.length?list:activeSpeciesList();
+  const weights=pool.map(s=>state.weights[s.name]||1);
+  let total=weights.reduce((a,b)=>a+b,0), r=Math.random()*total;
+  for(let i=0;i<pool.length;i++){ r-=weights[i]; if(r<=0) return pool[i]; }
+  return pool[pool.length-1];
+}
+function buildOptions(target){
+  if(state.settings.mode==="section"){
+    const others=sample(DATA.sections.filter(s=>s!==target.section),3);
+    return {correct:target.section, options:shuffle([target.section,...others]), kind:"section"};
+  } else {
+    let mates=(speciesBySection[target.section]||[]).filter(s=>s.name!==target.name);
+    if(mates.length<3){
+      const extra=sample(DATA.species.filter(s=>s.name!==target.name && s.section!==target.section), 3-mates.length);
+      mates=mates.concat(extra);
+    }
+    const picks=sample(mates,3).map(s=>s.name);
+    return {correct:target.name, options:shuffle([target.name,...picks]), kind:"species"};
+  }
+}
+
+async function nextTrial(){
+  answered=false;
+  $("reveal").classList.remove("show");
+  $("opts").innerHTML="";
+  $("question").textContent="";
+  $("photo").style.display="none";
+  $("srcbadge").style.display="none";
+  $("zoomhint").style.display="none";
+  $("spin").style.display="block";
+  $("loadmsg").textContent="";
+
+  const src=state.settings.src;
+  let target=null, photo=null, tries=0;
+  while(tries<8){
+    tries++;
+    target=pickTarget();
+    let pool;
+    try{ pool=await ensurePool(target.name, src); }catch(e){ pool=[]; }
+    if(!pool.length){ pools[target.name+"|"+src]=[]; continue; }
+    photo=await firstWorkingPhoto(pool);
+    if(photo) break;
+  }
+  if(!photo){
+    $("spin").style.display="none";
+    $("loadmsg").innerHTML="Couldn't load photos right now. Check your connection, or try a different photo source in ⚙. "+
+      "(If this is the very first load on a new site, confirm the page can reach iNaturalist/GBIF.)";
+    return;
+  }
+  current={target, ...buildOptions(target), photo, pool:pools[target.name+"|"+src]};
+
+  const im=$("photo");
+  im.src=photo.disp; im.style.display="block";
+  $("spin").style.display="none";
+  $("srcbadge").textContent=photo.src; $("srcbadge").style.display="block";
+  $("zoomhint").style.display="block";
+
+  $("question").innerHTML = state.settings.mode==="section"
+    ? "Which <b>section</b>?" : "Which <b>species</b>?";
+
+  const box=$("opts");
+  current.options.forEach(opt=>{
+    const b=document.createElement("button");
+    b.className="opt";
+    b.innerHTML = state.settings.mode==="species" ? "<i>"+displaySp(opt)+"</i>" : opt;
+    b.onclick=()=>answer(opt,b);
+    box.appendChild(b);
+  });
+  lastName=target.name;
+}
+
+function displaySp(name){ const s=byName[name]; return s?("C. "+s.epithet):name; }
+
+function answer(choice, btn){
+  if(answered) return; answered=true;
+  const correct=current.correct;
+  const ok = choice===correct;
+  const btns=[...$("opts").children];
+  btns.forEach((b,i)=>{
+    const val=current.options[i];
+    if(val===correct) b.classList.add("correct");
+    else if(b===btn && !ok) b.classList.add("wrong");
+    else b.classList.add("dim");
+    b.onclick=null;
+  });
+  // record
+  recordResult(current.target, ok);
+  // reveal
+  const t=current.target;
+  $("answerline").innerHTML =
+    '<div class="verdict '+(ok?"good":"bad")+'">'+(ok?"Correct":"Not quite")+'</div>'+
+    '<div><span class="sp">Carex '+t.epithet+'</span> &nbsp;·&nbsp; <span class="sec">§ '+t.section+'</span></div>';
+  // more exemplars
+  const strip=$("morestrip"); strip.innerHTML="";
+  sample(current.pool.filter(p=>p.disp!==current.photo.disp), 4).forEach(p=>{
+    const im=document.createElement("img"); im.src=p.disp; im.loading="lazy";
+    im.onclick=()=>openZoom(p.zoom); strip.appendChild(im);
+  });
+  const link=$("extlink");
+  if(current.photo.link && current.photo.link!=="#"){ link.href=current.photo.link; link.style.display="block";
+    link.textContent = current.photo.src==="Herbarium" ? "see this specimen on GBIF ↗" : "see this observation on iNaturalist ↗";
+  } else link.style.display="none";
+  $("reveal").classList.add("show");
+  saveState();
+}
+
+function recordResult(target, ok){
+  const ps=state.perSpecies[target.name] ||= {seen:0,correct:0};
+  ps.seen++; if(ok) ps.correct++;
+  const pc=state.perSection[target.section] ||= {seen:0,correct:0};
+  pc.seen++; if(ok) pc.correct++;
+  let w=state.weights[target.name]||1;
+  w = ok ? Math.max(0.25, w*0.5) : Math.min(8, w*2);
+  state.weights[target.name]=w;
+}
+
+// ---------- zoom ----------
+function openZoom(url){ $("zoomimg").src=url; $("zoom").classList.add("show"); }
+$("zoom").onclick=()=>$("zoom").classList.remove("show");
+$("imgwrap").onclick=()=>{ if(current&&current.photo) openZoom(current.photo.zoom); };
+
+// ---------- settings UI ----------
+function renderSettings(){
+  $("modelabel").textContent = "· "+(state.settings.mode==="section"?"sections":"species")+
+    (state.settings.focus!=="__all__" ? " · "+state.settings.focus : "");
+  [...$("modeSeg").children].forEach(b=>b.classList.toggle("on", b.dataset.mode===state.settings.mode));
+  [...$("srcSeg").children].forEach(b=>b.classList.toggle("on", b.dataset.src===state.settings.src));
+  $("focusSel").value=state.settings.focus;
+}
+$("modeSeg").onclick=e=>{ if(e.target.dataset.mode){ state.settings.mode=e.target.dataset.mode; saveState(); renderSettings(); nextTrial(); } };
+$("srcSeg").onclick=e=>{ if(e.target.dataset.src){ state.settings.src=e.target.dataset.src; saveState(); renderSettings(); nextTrial(); } };
+$("focusSel").onchange=e=>{ state.settings.focus=e.target.value; saveState(); renderSettings(); nextTrial(); };
+$("setBtn").onclick=()=>$("setOverlay").classList.add("show");
+$("setClose").onclick=()=>$("setOverlay").classList.remove("show");
+$("resetBtn").onclick=()=>{ if(confirm("Erase all progress stats?")){ state.perSpecies={};state.perSection={};state.weights={}; saveState(); alert("Progress reset."); } };
+
+// focus dropdown
+(function(){
+  const sel=$("focusSel");
+  sel.innerHTML='<option value="__all__">All sections ('+DATA.species.length+' species)</option>'+
+    DATA.sections.map(s=>'<option value="'+s+'">'+s+' ('+(speciesBySection[s]||[]).length+')</option>').join("");
+})();
+
+// ---------- stats UI ----------
+function renderStats(){
+  let trials=0, correct=0;
+  for(const k in state.perSpecies){ trials+=state.perSpecies[k].seen; correct+=state.perSpecies[k].correct; }
+  $("stTrials").textContent=trials;
+  $("stAcc").textContent = trials? Math.round(100*correct/trials)+"%" : "—";
+  $("stSeen").textContent=Object.keys(state.perSpecies).length;
+  const weak=Object.entries(state.perSpecies).filter(([,v])=>v.seen>=3)
+    .map(([n,v])=>({n, pc:v.correct/v.seen})).sort((a,b)=>a.pc-b.pc).slice(0,8);
+  $("weakBars").innerHTML = weak.length ? weak.map(w=>
+    '<div class="barrow"><div class="nm"><i>'+displaySp(w.n)+'</i></div>'+
+    '<div class="bar"><span style="width:'+Math.round(w.pc*100)+'%"></span></div>'+
+    '<div class="pc">'+Math.round(w.pc*100)+'%</div></div>').join("")
+    : '<div style="color:var(--muted);font-size:13px">Do a few trials to see where you\'re weakest.</div>';
+}
+$("statsBtn").onclick=()=>{ renderStats(); $("statOverlay").classList.add("show"); };
+$("statClose").onclick=()=>$("statOverlay").classList.remove("show");
+
+// ---------- go ----------
+$("nextBtn").onclick=nextTrial;
+renderSettings();
+nextTrial();
+</script>
+</body>
+</html>
