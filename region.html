@@ -85,6 +85,10 @@
   <div class="stimbar" id="stimbar" style="display:none"><span id="stimsrc"></span><span class="dots" id="dots"></span><span id="stimcount"></span></div>
   <div class="q" id="question"></div>
   <div class="opts" id="opts"></div>
+  <div id="typebox" style="display:none">
+    <input type="text" id="typeIn" placeholder="type your answer…" autocapitalize="none" autocomplete="off" autocorrect="off">
+    <button class="btn" id="typeSubmit" style="margin-top:8px">Check</button>
+  </div>
   <div class="reveal" id="reveal">
     <div class="answerline" id="answerline"></div>
     <div class="maprow">
@@ -131,6 +135,15 @@
     <div class="seg" id="levelSeg">
       <button data-lv="family">Family</button><button data-lv="genus">Genus</button><button data-lv="species">Species</button>
     </div></div>
+  <div class="rowf"><label>Focus one group (pulls all its species in your region)</label>
+    <div class="inline">
+      <select id="famSel"><option value="">All families</option></select>
+      <select id="genSel"><option value="">All genera</option></select>
+    </div><div id="focusMsg" class="attr"></div></div>
+  <div class="rowf"><label>Answering</label>
+    <div class="seg" id="choiceSeg">
+      <button data-ch="4">4 choices</button><button data-ch="6">6</button><button data-ch="8">8</button><button data-ch="type">Type it</button>
+    </div></div>
   <div class="rowf"><label>Session length</label>
     <div class="seg" id="lenSeg"><button data-len="10">10</button><button data-len="20">20</button><button data-len="50">50</button><button data-len="0">Practice</button></div></div>
   <div class="rowf"><button class="btn sec" id="changeHome">Change home base / radius</button></div>
@@ -175,9 +188,12 @@ const DATA = {"geoNA": {"type": "FeatureCollection", "features": [{"type": "Feat
 const LS="flora_trainer_v1";
 function loadState(){let s={};try{s=JSON.parse(localStorage.getItem(LS)||"{}");}catch(e){}
   s.perTaxon||={};s.weights||={};s.history||=[];
-  s.settings||={level:"family",sessionLen:15};
+  s.settings||={};
   if(s.settings.level==null)s.settings.level="family";
   if(s.settings.sessionLen==null)s.settings.sessionLen=15;
+  if(s.settings.answer==null)s.settings.answer="4";   // "4"|"6"|"8"|"type"
+  if(s.settings.famFocus==null)s.settings.famFocus="";
+  if(s.settings.genFocus==null)s.settings.genFocus="";
   s.home||=null;            // {lat,lng,rkm,label}
   return s;}
 function saveState(){try{localStorage.setItem(LS,JSON.stringify(state));}catch(e){}}
@@ -191,11 +207,52 @@ const esc=s=>(s||"").replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]
 const MI2KM=1.60934;
 
 // checklist + indexes (built after region load)
-let CL=[], byGenus={}, byFamily={}, families=[], genera=[];
+let MAIN=[], CL=[], byGenus={}, byFamily={}, families=[], genera=[];
+const groupCache={};
 function indexChecklist(){
   byGenus={};byFamily={};
   CL.forEach(it=>{(byGenus[it.genus] ||= []).push(it); if(it.family)(byFamily[it.family] ||= []).push(it);});
   genera=Object.keys(byGenus); families=Object.keys(byFamily);
+}
+// fetch ALL species of a family/genus within the region (for focus mode)
+async function groupSpecies(rank,name){
+  let id=null;
+  for(const x of MAIN){ if(rank==="family"&&x.family===name){id=x.familyId;break;} if(rank==="genus"&&x.genus===name){id=x.genusId;break;} }
+  const filt=()=>MAIN.filter(x=>rank==="family"?x.family===name:x.genus===name);
+  if(!id)return filt();
+  if(groupCache[id])return groupCache[id];
+  const h=state.home;
+  try{
+    const sc=await getJSON("https://api.inaturalist.org/v1/observations/species_counts?iconic_taxa=Plantae&quality_grade=research&per_page=200&taxon_id="+id+"&lat="+h.lat+"&lng="+h.lng+"&radius="+h.rkm);
+    let items=(sc.results||[]).map(r=>r.taxon?{taxonId:r.taxon.id,name:r.taxon.name,rank:r.taxon.rank,common:r.taxon.preferred_common_name||"",count:r.count||0}:null).filter(x=>x&&x.rank==="species"&&/\s/.test(x.name));
+    items.forEach(x=>{x.genus=x.name.split(" ")[0];x.family=(rank==="family"?name:"");x.familyId=(rank==="family"?id:null);x.genusId=(rank==="genus"?id:null);});
+    if(rank==="genus"){try{const d=await getJSON("https://api.inaturalist.org/v1/taxa/"+id);const t=(d.results||[])[0];const fam=t&&t.ancestors&&t.ancestors.find(a=>a.rank==="family");if(fam)items.forEach(x=>{x.family=fam.name;x.familyId=fam.id;});}catch(e){}}
+    if(!items.length)return filt();
+    groupCache[id]=items;return items;
+  }catch(e){return filt();}
+}
+async function applyFocus(){
+  const gf=state.settings.genFocus, ff=state.settings.famFocus;
+  if(gf)CL=await groupSpecies("genus",gf);
+  else if(ff)CL=await groupSpecies("family",ff);
+  else CL=MAIN;
+  indexChecklist();
+}
+function populateFocusSelects(){
+  if(!MAIN.length)return;
+  const fams=[...new Set(MAIN.map(x=>x.family).filter(Boolean))].sort();
+  const gens=[...new Set(MAIN.map(x=>x.genus).filter(Boolean))].sort();
+  $("famSel").innerHTML='<option value="">All families</option>'+fams.map(f=>'<option'+(f===state.settings.famFocus?' selected':'')+'>'+esc(f)+'</option>').join("");
+  $("genSel").innerHTML='<option value="">All genera</option>'+gens.map(g=>'<option'+(g===state.settings.genFocus?' selected':'')+'>'+esc(g)+'</option>').join("");
+}
+function adjustLevels(){
+  let allowed=["family","genus","species"];
+  if(state.settings.famFocus)allowed=["genus","species"];
+  if(state.settings.genFocus)allowed=["species"];
+  if(!allowed.includes(state.settings.level))state.settings.level=allowed[allowed.length-1];
+  [...$("levelSeg").children].forEach(b=>{const on=allowed.includes(b.dataset.lv);b.disabled=!on;b.style.opacity=on?"1":"0.4";});
+  const f=state.settings.genFocus?("Focused: genus "+state.settings.genFocus):state.settings.famFocus?("Focused: family "+state.settings.famFocus):"All plants in region";
+  $("focusMsg").textContent=f+" · "+(CL?CL.length:0)+" species";
 }
 
 // ---------- API ----------
@@ -223,8 +280,8 @@ async function fetchChecklist(lat,lng,rkm,onprog){
       const d=await getJSON("https://api.inaturalist.org/v1/taxa/"+batch.join(","));
       const by={};(d.results||[]).forEach(t=>{by[t.id]=t;});
       items.forEach(x=>{const t=by[x.taxonId];if(t&&t.ancestors){
-        const fam=t.ancestors.find(a=>a.rank==="family"); if(fam)x.family=fam.name;
-        const gen=t.ancestors.find(a=>a.rank==="genus"); if(gen)x.genus=gen.name;
+        const fam=t.ancestors.find(a=>a.rank==="family"); if(fam){x.family=fam.name;x.familyId=fam.id;}
+        const gen=t.ancestors.find(a=>a.rank==="genus"); if(gen){x.genus=gen.name;x.genusId=gen.id;}
       }});
     }catch(e){/* leave family blank for this batch */}
   }
@@ -264,10 +321,16 @@ function localVB(home,rkm){
 // range point caches
 const rangeNA={}, rangeLoc={};
 async function gbifPts(name,bbox){
-  const u="https://api.gbif.org/v1/occurrence/search?hasCoordinate=true&limit=300&scientificName="+encodeURIComponent(name)
-    +"&decimalLongitude="+bbox.lng+"&decimalLatitude="+bbox.lat;
-  const d=await getJSON(u);
-  return (d.results||[]).filter(o=>o.decimalLongitude!=null&&o.decimalLatitude!=null).map(o=>[o.decimalLongitude,o.decimalLatitude]);
+  const out=[];
+  for(let off=0; off<1500; off+=300){
+    const u="https://api.gbif.org/v1/occurrence/search?hasCoordinate=true&limit=300&offset="+off
+      +"&scientificName="+encodeURIComponent(name)+"&decimalLongitude="+bbox.lng+"&decimalLatitude="+bbox.lat;
+    const d=await getJSON(u);
+    const r=(d.results||[]);
+    for(const o of r)if(o.decimalLongitude!=null&&o.decimalLatitude!=null)out.push([o.decimalLongitude,o.decimalLatitude]);
+    if(r.length<300 || d.endOfRecords) break;
+  }
+  return out;
 }
 async function ensureNA(name){if(name in rangeNA)return rangeNA[name];
   try{rangeNA[name]=await gbifPts(name,{lng:"-170,-52",lat:"14,77"});}catch(e){rangeNA[name]=null;}return rangeNA[name];}
@@ -318,46 +381,68 @@ function pickTarget(){
   for(let i=0;i<pool.length;i++){r-=w[i];if(r<=0)return pool[i];}
   return pool[pool.length-1];
 }
-function options(t){
-  const lv=state.settings.level;
-  if(lv==="family"){
-    const d=sample(families.filter(f=>f!==t.family),3);
-    return {correct:t.family,opts:shuffle([t.family,...d]),kind:"family"};
+function correctFor(t){const lv=state.settings.level;return lv==="family"?(t.family||""):lv==="genus"?t.genus:t.name;}
+function mcOptions(t){
+  const lv=state.settings.level, N=(+state.settings.answer||4), need=N-1;
+  let pool;
+  if(lv==="family"){pool=families.filter(f=>f&&f!==t.family);}
+  else if(lv==="genus"){
+    pool=[...new Set((byFamily[t.family]||[]).map(x=>x.genus))].filter(g=>g&&g!==t.genus);
+    if(pool.length<need)pool=pool.concat(genera.filter(g=>g!==t.genus));
+  } else {
+    pool=(byGenus[t.genus]||[]).map(x=>x.name).filter(n=>n!==t.name);              // congeners first
+    if(pool.length<need)pool=pool.concat((byFamily[t.family]||[]).map(x=>x.name).filter(n=>n!==t.name)); // then confamilials
+    if(pool.length<need)pool=pool.concat(CL.map(x=>x.name).filter(n=>n!==t.name)); // then anything (All mode only)
   }
-  if(lv==="genus"){
-    let pool=(byFamily[t.family]||[]).map(x=>x.genus).filter(g=>g!==t.genus);
-    pool=pool.concat(genera.filter(g=>g!==t.genus));
-    return {correct:t.genus,opts:shuffle([t.genus,...sample([...new Set(pool)],3)]),kind:"genus"};
-  }
-  let pool=(byGenus[t.genus]||[]).map(x=>x.name).filter(n=>n!==t.name);
-  pool=pool.concat((byFamily[t.family]||[]).map(x=>x.name).filter(n=>n!==t.name));
-  pool=pool.concat(CL.map(x=>x.name).filter(n=>n!==t.name));
-  return {correct:t.name,opts:shuffle([t.name,...sample([...new Set(pool)],3)]),kind:"species"};
+  pool=[...new Set(pool)];
+  const correct=correctFor(t);
+  return shuffle([correct,...sample(pool,Math.min(need,pool.length))]);
 }
 async function nextTrial(){
   if(!CL.length){return;}
   answered=false;$("reveal").classList.remove("show");$("fab").classList.remove("show");
   $("opts").innerHTML="";$("question").textContent="";$("stimbar").style.display="none";
+  $("typebox").style.display="none";
   $("strip").innerHTML='<div class="spinner"></div>';
   let t=null,obs=null,tries=0;
   while(tries<8){tries++;t=pickTarget();let pool;try{pool=await fetchPhotos(t.taxonId);}catch(e){pool=[];}if(!pool.length)continue;obs=await pickObs(pool);if(obs)break;}
   if(!obs){$("strip").innerHTML='<div class="ph">Couldn\'t load photos. Check your connection, or try again.</div>';return;}
   lastName=t.name;renderStrip(obs);
-  const o=options(t);current={t,obs,...o};
-  $("question").innerHTML="Which <b>"+o.kind+"</b>?";
-  const box=$("opts");
-  o.opts.forEach(v=>{const b=document.createElement("button");b.className="opt";
-    b.innerHTML=o.kind==="species"?"<i>"+esc(v)+"</i>":esc(v);b.onclick=()=>answer(v,b);box.appendChild(b);});
+  const kind=state.settings.level, correct=correctFor(t);
+  current={t,obs,kind,correct};
+  const typing=state.settings.answer==="type";
+  $("question").innerHTML="Which <b>"+kind+"</b>?"+(typing?" — type it":"");
+  if(typing){
+    $("opts").style.display="none";$("opts").innerHTML="";
+    $("typebox").style.display="block";$("typeIn").value="";setTimeout(()=>$("typeIn").focus(),60);
+  } else {
+    $("typebox").style.display="none";$("opts").style.display="grid";
+    const opts=mcOptions(t);current.opts=opts;
+    const box=$("opts");box.innerHTML="";
+    opts.forEach(v=>{const b=document.createElement("button");b.className="opt";
+      b.innerHTML=kind==="species"?"<i>"+esc(v)+"</i>":esc(v);b.onclick=()=>answerMC(v,b);box.appendChild(b);});
+  }
 }
-function answer(choice,btn){
-  if(answered)return;answered=true;
+function grade(ok){
+  answered=true;const t=current.t;
+  const ps=state.perTaxon[t.name]||={seen:0,correct:0};ps.seen++;if(ok)ps.correct++;
+  let w=state.weights[t.name]||1;state.weights[t.name]=ok?Math.max(0.25,w*0.5):Math.min(8,w*2);
+  if(state.settings.sessionLen>0){session.n++;if(ok)session.correct++;else session.missed.push(t.name);updateProgress();}
+  showReveal(t,ok);saveState();
+}
+function answerMC(choice,btn){
+  if(answered)return;
   const ok=choice===current.correct;
   [...$("opts").children].forEach((b,i)=>{const v=current.opts[i];
     if(v===current.correct)b.classList.add("correct");else if(b===btn)b.classList.add("wrong");else b.classList.add("dim");b.onclick=null;});
-  const ps=state.perTaxon[current.t.name]||={seen:0,correct:0};ps.seen++;if(ok)ps.correct++;
-  let w=state.weights[current.t.name]||1;state.weights[current.t.name]=ok?Math.max(0.25,w*0.5):Math.min(8,w*2);
-  if(state.settings.sessionLen>0){session.n++;if(ok)session.correct++;else session.missed.push(current.t.name);updateProgress();}
-  showReveal(current.t,ok);saveState();
+  grade(ok);
+}
+function submitType(){
+  if(answered)return;const val=$("typeIn").value.trim();if(!val)return;
+  const norm=s=>s.toLowerCase().replace(/\s+/g," ").trim();
+  let ok=norm(val)===norm(current.correct);
+  if(!ok && current.kind==="species"){const ep=(current.correct.toLowerCase().split(" ")[1]||"");if(ep&&norm(val)===ep)ok=true;}
+  grade(ok);
 }
 function showReveal(t,ok){
   $("answerline").innerHTML='<div class="verdict '+(ok?"good":"bad")+'">'+(ok?"Correct":"Not quite")+'</div>'
@@ -401,15 +486,17 @@ async function loadRegion(h){
   const prog=(m,p)=>{$("loadMsg").textContent=m;$("loadBar").style.width=p+"%";};
   // cache?
   let cached=null;try{cached=JSON.parse(localStorage.getItem(regionKey(h))||"null");}catch(e){}
-  if(cached&&cached.length){CL=cached;}
+  if(cached&&cached.length){MAIN=cached;}
   else{
-    try{CL=await fetchChecklist(h.lat,h.lng,h.rkm,prog);}
+    try{MAIN=await fetchChecklist(h.lat,h.lng,h.rkm,prog);}
     catch(e){$("loadMsg").textContent="Couldn't load this region.";$("loadSub").textContent="Check your connection and try another region.";$("loadCancel").style.display="block";return;}
-    if(!CL.length){$("loadMsg").textContent="No plant records found here.";$("loadSub").textContent="Try a larger radius or a different spot.";$("loadCancel").style.display="block";return;}
-    try{localStorage.setItem(regionKey(h),JSON.stringify(CL));}catch(e){}
+    if(!MAIN.length){$("loadMsg").textContent="No plant records found here.";$("loadSub").textContent="Try a larger radius or a different spot.";$("loadCancel").style.display="block";return;}
+    try{localStorage.setItem(regionKey(h),JSON.stringify(MAIN));}catch(e){}
   }
-  indexChecklist();
   state.home=h;saveState();
+  populateFocusSelects();
+  await applyFocus();            // sets CL (focused group or MAIN) + indexes
+  adjustLevels();
   $("loading").classList.remove("show");
   $("homelabel").textContent=h.label;
   resetSession();renderSettings();nextTrial();
@@ -443,10 +530,17 @@ function openSetup(){pendingHome=state.home?Object.assign({},state.home):null;
 function renderSettings(){
   [...$("levelSeg").children].forEach(b=>b.classList.toggle("on",b.dataset.lv===state.settings.level));
   [...$("lenSeg").children].forEach(b=>b.classList.toggle("on",+b.dataset.len===state.settings.sessionLen));
+  [...$("choiceSeg").children].forEach(b=>b.classList.toggle("on",b.dataset.ch===state.settings.answer));
+  if(MAIN.length){populateFocusSelects();adjustLevels();}
   updateProgress();
 }
-$("levelSeg").onclick=e=>{if(e.target.dataset.lv){state.settings.level=e.target.dataset.lv;saveState();resetSession();renderSettings();if(CL.length)nextTrial();}};
+$("levelSeg").onclick=e=>{const b=e.target;if(b.dataset.lv&&!b.disabled){state.settings.level=b.dataset.lv;saveState();resetSession();renderSettings();if(CL.length)nextTrial();}};
 $("lenSeg").onclick=e=>{if(e.target.dataset.len!=null){state.settings.sessionLen=+e.target.dataset.len;saveState();resetSession();renderSettings();}};
+$("choiceSeg").onclick=e=>{if(e.target.dataset.ch){state.settings.answer=e.target.dataset.ch;saveState();resetSession();renderSettings();if(CL.length)nextTrial();}};
+$("famSel").onchange=async e=>{state.settings.famFocus=e.target.value;state.settings.genFocus="";saveState();$("setOverlay").classList.remove("show");$("loading").classList.add("show");$("loadMsg").textContent="Loading group…";$("loadBar").style.width="40%";$("loadCancel").style.display="none";await applyFocus();adjustLevels();$("loading").classList.remove("show");resetSession();renderSettings();nextTrial();};
+$("genSel").onchange=async e=>{state.settings.genFocus=e.target.value;if(e.target.value)state.settings.famFocus="";saveState();$("setOverlay").classList.remove("show");$("loading").classList.add("show");$("loadMsg").textContent="Loading group…";$("loadBar").style.width="40%";$("loadCancel").style.display="none";await applyFocus();adjustLevels();$("loading").classList.remove("show");resetSession();renderSettings();nextTrial();};
+$("typeSubmit").onclick=submitType;
+$("typeIn").addEventListener("keydown",e=>{if(e.key==="Enter")submitType();});
 $("setBtn").onclick=()=>$("setOverlay").classList.add("show");
 $("setClose").onclick=()=>$("setOverlay").classList.remove("show");
 $("changeHome").onclick=()=>{$("setOverlay").classList.remove("show");openSetup();};
